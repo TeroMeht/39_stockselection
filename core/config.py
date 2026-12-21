@@ -12,7 +12,6 @@ class Settings(PolygonSourceConfig, BaseSettings):
     MIN_MARKET_CAP:  int
     MIN_ADV_DOLLAR:  int
     LOOKBACK_DAYS:   int
-    MIN_SAMPLE_DAYS: int
     ATR_PERIOD: int
     MIN_ATR_PCT: float
 

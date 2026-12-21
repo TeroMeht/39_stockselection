@@ -1,16 +1,8 @@
-"""
-Small sync connection helper for one-shot scripts (universe refresh, etc.).
-
-The live monitoring loop should use an async pool (asyncpg) similar to
-22_WatchlistStreamer; this module is intentionally kept simple for
-weekly batch jobs.
-"""
-
 from contextlib import contextmanager
 
 import psycopg2
 
-from backend.core.config import settings
+from core.config import settings
 
 
 @contextmanager
