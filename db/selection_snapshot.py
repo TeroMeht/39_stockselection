@@ -10,107 +10,74 @@ All functions use the caller's transaction; nothing commits here.
 from __future__ import annotations
 
 import json
-import math
-import subprocess
+import logging
 from datetime import date
-from typing import Any
 
 import pandas as pd
 import psycopg2.extras
 
+from db.utils import clean
+from db.utils import table_schema
 
-RESULT_COLUMNS = [
-    "symbol", "passed", "drop_reason", "exchange", "market_cap",
-    "adv_dollar", "atr_pct", "sic_code",
-]
+log = logging.getLogger(__name__)
 
-INT_COLUMNS = {"market_cap"}   # BIGINT columns, must not receive floats like 1234.0
-
-
-
-# --- HELPERS ----------------------------------------------------------------
-
-
-def get_git_commit() -> str | None:
-    """Current git commit hash, or None if not in a repo / git missing."""
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True
-        ).strip()
-    except (subprocess.SubprocessError, FileNotFoundError):
-        return None
-
-
-def _clean(v: Any) -> Any:
-    """Convert NaN/NaT/numpy scalars to plain Python values psycopg2 can adapt."""
-    if v is None or v is pd.NaT:
-        return None
-    if isinstance(v, float) and math.isnan(v):
-        return None
-    if hasattr(v, "item"):  # numpy scalar -> python
-        v = v.item()
-        if isinstance(v, float) and math.isnan(v):
-            return None
-    return v
 
 
 # --- WRITES -----------------------------------------------------------------
-
 
 def create_run(
     conn,
     run_date: date,
     config: dict,
-    git_commit: str | None = None,
 ) -> int:
     """Insert a run row with status 'running' and return its run_id."""
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO selection_runs (run_date, config, git_commit)
-            VALUES (%s, %s, %s)
+            INSERT INTO selection_runs (run_date, config)
+            VALUES (%s, %s)
             RETURNING run_id;
             """,
-            (run_date, json.dumps(config, default=str), git_commit),
+            (run_date, json.dumps(config, default=str)),
         )
         return int(cur.fetchone()[0])
 
 
 def save_results(conn, run_id: int, df: pd.DataFrame, page_size: int = 1000) -> int:
-    """
-    Bulk insert one row per symbol for this run. ``df`` needs at least
-    ``symbol`` and ``passed``; missing optional columns are stored as NULL.
-    Returns the number of rows inserted.
-    """
-    if df.empty:
-        return 0
 
-    missing = {"symbol", "passed"} - set(df.columns)
+    schema = [c for c in table_schema(conn, "selection_results") if c.name != "run_id"]
+    columns = [c.name for c in schema]
+    int_columns = {c.name for c in schema if c.data_type in ("integer", "bigint", "smallint")}
+    required = {c.name for c in schema if not c.nullable}
+
+    missing = required - set(df.columns)
     if missing:
         raise ValueError(f"df is missing required columns: {sorted(missing)}")
 
-    for col in RESULT_COLUMNS:
-        if col not in df.columns:
-            df = df.assign(**{col: None})
+    absent = [c for c in columns if c not in df.columns]
+    if absent:
+        log.warning("selection_results columns not in DataFrame, stored as NULL: %s", absent)
+        df = df.assign(**{c: None for c in absent})
 
     rows = []
-    for rec in df[RESULT_COLUMNS].itertuples(index=False, name=None):
+    for rec in df[columns].itertuples(index=False, name=None):
         values = []
-        for col, v in zip(RESULT_COLUMNS, rec):
-            v = _clean(v)
-            if v is not None and col in INT_COLUMNS:
-                v = int(v)
+        for col, v in zip(columns, rec):
+            v = clean(v)
+            if v is not None and col in int_columns:
+                v = int(v)                      # 1234.0 -> 1234
             values.append(v)
         rows.append((run_id, *values))
 
     with conn.cursor() as cur:
         psycopg2.extras.execute_values(
             cur,
-            f"INSERT INTO selection_results (run_id, {', '.join(RESULT_COLUMNS)}) VALUES %s",
+            f"INSERT INTO selection_results (run_id, {', '.join(columns)}) VALUES %s",
             rows,
             page_size=page_size,
         )
     return len(rows)
+
 
 def finish_run(
     conn,
@@ -157,6 +124,23 @@ def fail_run(conn, run_id: int, error: str) -> None:
 
 # --- READS ------------------------------------------------------------------
 
+def _table_schema(conn, table: str) -> list[tuple[str, str, bool]]:
+    """[(column_name, data_type, is_nullable)] in table order."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT column_name, data_type, is_nullable = 'YES'
+              FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = %s
+             ORDER BY ordinal_position;
+            """,
+            (table,),
+        )
+        return cur.fetchall()
+
+
+
+
 
 def get_latest_run_id(conn, as_of: date) -> int | None:
     """Latest complete run with run_date <= as_of, or None."""
@@ -178,16 +162,20 @@ def get_universe_as_of(conn, as_of: date) -> pd.DataFrame:
     """
     Point-in-time universe for backtests: the passed symbols of the latest
     complete run on or before ``as_of``. Apply it to trading days AFTER the
-    run's run_date to avoid look-ahead.
+    run's run_date to avoid look-ahead. Columns: run_date + every column of
+    selection_results.
     """
     run_id = get_latest_run_id(conn, as_of)
+
     if run_id is None:
-        return pd.DataFrame(columns=RESULT_COLUMNS + ["run_id", "run_date"])
+        # same columns as a normal result, just no rows
+        cols = ["run_date"] + [name for name, _, _ in _table_schema(conn, "selection_results")]
+        return pd.DataFrame(columns=cols)
 
     with conn.cursor() as cur:
         cur.execute(
-            f"""
-            SELECT r.run_id, s.run_date, {', '.join('r.' + c for c in RESULT_COLUMNS)}
+            """
+            SELECT s.run_date, r.*
               FROM selection_results r
               JOIN selection_runs s USING (run_id)
              WHERE r.run_id = %s AND r.passed
@@ -221,7 +209,7 @@ def list_runs(conn, limit: int = 20) -> pd.DataFrame:
         cur.execute(
             """
             SELECT run_id, run_date, status, started_at, finished_at,
-                   trading_days, git_commit, counts, config
+                   trading_days, counts, config
               FROM selection_runs
              ORDER BY run_date DESC, run_id DESC
              LIMIT %s;

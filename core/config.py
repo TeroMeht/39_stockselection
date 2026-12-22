@@ -1,9 +1,7 @@
 from pathlib import Path
-
 from pydantic_settings import BaseSettings
-from data_sources.polygon._config import PolygonSourceConfig
 
-class Settings(PolygonSourceConfig, BaseSettings):
+class Settings(BaseSettings):
     # --- Database ---
     DATABASE_URL: str
 
@@ -20,7 +18,5 @@ class Settings(PolygonSourceConfig, BaseSettings):
         env_file = ENV_REPO / "39_stockselection.env"
         env_file_encoding = "utf-8"
         case_sensitive = True
-
-
 
 settings = Settings()

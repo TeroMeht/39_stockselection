@@ -9,7 +9,7 @@ import requests
 
 from data_sources._errors import SourceError
 
-# puuttuu data source conffaus
+
 
 NASDAQ_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt"
 OTHER_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt"
@@ -89,7 +89,7 @@ async def fetch_daily_bars(hist, days: list[date], symbols: set[str]):
     failed_days: list[date] = []
     for d in days:
         try:
-            results = await hist.fetch_grouped_day(d)
+            results = await hist.fetch_price_data(d)
         except SourceError:
             failed_days.append(d)
             continue

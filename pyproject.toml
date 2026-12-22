@@ -1,5 +1,5 @@
 [project]
-name = "39-stockselection"
+name = "39_stockselection"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -11,10 +11,9 @@ dependencies = [
     "aiohttp>=3.14.5",
     "data-sources",
     "pandas>=3.1.2",
-    "psycopg>=3.3.10",
     "psycopg2>=2.9.13",
+    "pydantic-settings>=2.16.4",
     "requests>=2.34.2",
-    "websockets>=17.4",
 ]
 
 [project.scripts]
@@ -29,3 +28,8 @@ package = false
 
 [tool.uv.sources]
 data-sources = { path = "../data_sources", editable = true }
+
+[dependency-groups]
+dev = [
+    "deptry>=0.25.1",
+]

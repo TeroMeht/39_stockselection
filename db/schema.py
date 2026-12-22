@@ -8,7 +8,6 @@ TABLES: dict[str, str] = {
             finished_at   TIMESTAMPTZ,
             status        TEXT NOT NULL DEFAULT 'running',
             config        JSONB NOT NULL,
-            git_commit    TEXT,
             trading_days  INT,
             failed_days   JSONB,
             counts        JSONB
