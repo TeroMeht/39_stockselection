@@ -14,7 +14,7 @@ from data_sources.polygon.history_source import open_history
 from db.connection import connect
 from db.initdb import create_database,create_schema
 from db.selection_snapshot import create_run, fail_run, finish_run, save_results
-from db.active_symbols import replace_all_symbols
+from db.active_symbols import update_active_symbols
 from pipeline import fetch
 from pipeline.filters import filter_liquidity, filter_market_cap, filter_price
 
@@ -124,7 +124,7 @@ def run_pipeline() -> None:
 
         with connect() as conn:      # one transaction: snapshot + universe + status
             save_results(conn, run_id, all_rows)
-            deleted, inserted = replace_all_symbols(conn, final)
+            deleted, inserted = update_active_symbols(conn, final)
             finish_run(conn, run_id, out["trading_days"], out["failed_days"], counts)
             conn.commit()
 

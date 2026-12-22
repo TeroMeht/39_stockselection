@@ -30,7 +30,8 @@ TABLES: dict[str, str] = {
     """,
     "active_symbols": """
         CREATE TABLE IF NOT EXISTS active_symbols (
-            symbol           TEXT PRIMARY KEY,
+            symbolid INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            symbol TEXT NOT NULL UNIQUE,
             name             TEXT,
             exchange         TEXT,
             last_price       DOUBLE PRECISION,
