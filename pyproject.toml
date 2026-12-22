@@ -8,7 +8,6 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "aiohttp>=3.14.5",
     "data-sources",
     "pandas>=3.1.2",
     "psycopg2>=2.9.13",
@@ -28,6 +27,9 @@ package = false
 
 [tool.uv.sources]
 data-sources = { path = "../data_sources", editable = true }
+
+[tool.deptry.package_module_name_map]
+data-sources = "data_sources"
 
 [dependency-groups]
 dev = [
